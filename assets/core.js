@@ -250,10 +250,32 @@
   }
 
   /* ---------- 背诵篇目 ---------- */
+  // 篇目原文按「段」存（lines），这里再切到句子级：标点留在句尾，段落之间空一行
+  // 「……」是原文省略标记，不是正文，直接丢掉
+  function splitSentences(lines) {
+    const out = [];
+    let para = 0;
+    (lines || []).forEach((line) => {
+      const text = String(line || "").trim();
+      if (!text || /^[…·.\s]+$/.test(text)) return;
+      para += 1;
+      (text.match(/[^。！？；]+[。！？；]*/g) || []).forEach((part) => {
+        const s = part.trim();
+        if (s) out.push({ text: s, para });
+      });
+    });
+    return out;
+  }
+
+  function sentenceTextOf(x) {
+    const sents = splitSentences(x.lines && x.lines.length ? x.lines : [x.text]);
+    return sents.map((s, i) => (i && s.para !== sents[i - 1].para ? "\n\n" : i ? "\n" : "") + s.text).join("");
+  }
+
   function titemHTML(x) {
     return `<div class="titem" data-ti="${esc(x.title)}">
       <b>${esc(x.title)}</b><span class="meta">${x.text.length} 字</span>
-      <div class="tbody" hidden>${esc(x.text)}</div>
+      <div class="tbody" hidden>${esc(sentenceTextOf(x))}</div>
       <div class="actions" hidden><button class="btn small" data-recite="${esc(x.title)}">默写自测</button></div>
     </div>`;
   }
@@ -634,6 +656,7 @@
   window.APP = {
     DB, INDEX, getItem, norm, esc, $, $$, toast, go, render, shuffle, sample, uniqBy, chapterList, buildIndex,
     sectionName, fmtDate, VIEWS, PUNCT_RE, topBar, goBack, addMistake, touchMistake, MISTAKE_SRC,
+    splitSentences, sentenceTextOf,
   };
   window.VIEWS = VIEWS;
 

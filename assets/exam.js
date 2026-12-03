@@ -1016,28 +1016,128 @@ ${answer}
     return rc ? rc.id : "t:" + title;
   }
 
+  // 默写批改的统一出口。整篇默对才算「已掌握」，逐句练习只往里记错，不因为某一句答对就整篇移出
+  function markRecite(title, errors, removeOnGood) {
+    if (removeOnGood === undefined) removeOnGood = true;
+    const key = reciteIdOf(title);
+    const existed = !!DB.data.mistakes["recite:" + key];
+    const good = errors === 0;
+    if (good && !removeOnGood) return "这一句全对";
+    markMistake("recite", key, good, "recite");
+    if (good) return existed ? "全对，已从错题本移出" : "全对";
+    return "已记入错题本 · 默写自测";
+  }
+
+  function diffHTML(ops) {
+    return ops
+      .map(([op, ch]) => (op === "=" ? `<span class="ok">${esc(ch)}</span>` : op === "-" ? `<span class="wrong">${esc(ch)}</span>` : `<span class="miss">${esc(ch)}</span>`))
+      .join("");
+  }
+
   function viewRecite(root, qs) {
     const title = qs.get("t") || "";
     const it = (window.TEXTS || []).find((x) => x.title === title);
-    root.innerHTML = `
-    ${A.topBar({ title: "默写自测", sub: title, back: "/texts" })}
-      ${it ? `<div class="q"><textarea class="ans" id="rt" placeholder="默写全文或选段" style="min-height:200px"></textarea></div>
+    if (!it) {
+      root.innerHTML = `${A.topBar({ title: "默写自测", sub: title, back: "/texts" })}<div class="empty">没有找到这篇</div>`;
+      return;
+    }
+    const sents = A.splitSentences(it.lines && it.lines.length ? it.lines : [it.text]);
+    const st = { mode: "full", idx: 0, hint: true, ok: new Set() };
+    const head = A.topBar({ title: "默写自测", sub: title, back: "/texts" });
+
+    const modeRow = () =>
+      sents.length < 2
+        ? ""
+        : `<div class="actions" style="margin:0 2px 10px">
+            <button class="btn small ${st.mode === "full" ? "primary" : ""}" data-mode="full">整篇</button>
+            <button class="btn small ${st.mode === "sent" ? "primary" : ""}" data-mode="sent">逐句（${sents.length} 句）</button>
+          </div>`;
+
+    function fullHTML() {
+      return `${modeRow()}
+      <div class="q"><textarea class="ans" id="rt" placeholder="默写全文或选段" style="min-height:200px"></textarea></div>
       <div class="actions"><button class="btn primary" id="rcheck">提交批改</button><button class="btn" id="rshow">直接看原文</button></div>
-      <div id="rfb"></div>` : `<div class="empty">没有找到这篇</div>`}`;
-    if (!it) return;
-    $("#rcheck").addEventListener("click", () => {
-      const g = gradeRecite($("#rt").value, it.text);
-      const diff = g.ops.map(([op, ch]) => (op === "=" ? `<span class="ok">${esc(ch)}</span>` : op === "-" ? `<span class="wrong">${esc(ch)}</span>` : `<span class="miss">${esc(ch)}</span>`)).join("");
-      const key = reciteIdOf(title);
-      const existed = !!DB.data.mistakes["recite:" + key];
-      markMistake("recite", key, g.errors === 0, "recite");
-      const tip = g.errors === 0 ? (existed ? "全对，已从错题本移出" : "全对") : "已记入错题本 · 默写自测";
-      $("#rfb").innerHTML = `<div class="card"><h3>得分 ${g.score} / 10</h3><p class="tiny">错漏 ${g.errors} 字 · ${tip}</p><div class="diff">${diff}</div>
-        <details><summary>原文</summary><div class="answer">${esc(it.text)}</div></details></div>`;
-    });
-    $("#rshow").addEventListener("click", () => {
-      $("#rfb").innerHTML = `<div class="card"><h3>原文</h3><div class="answer">${esc(it.text)}</div></div>`;
-    });
+      <div id="rfb"></div>`;
+    }
+
+    function sentHTML() {
+      const cur = sents[Math.min(st.idx, sents.length - 1)];
+      const prev = st.idx > 0 ? sents[st.idx - 1].text : "";
+      return `${modeRow()}
+      <div class="muted" id="rstatus" style="margin:0 2px 8px">第 ${cur.para} 段 · 第 ${st.idx + 1} / ${sents.length} 句${
+        st.ok.size ? ` · 已答对 ${st.ok.size} 句` : ""
+      }</div>
+      ${
+        st.hint
+          ? `<div class="card" style="padding:10px 12px;margin-bottom:10px"><div class="tiny">上一句</div><div class="answer" style="margin:4px 0 0">${esc(
+              prev || "（这是全篇第一句，没有上句）"
+            )}</div></div>`
+          : ""
+      }
+      <div class="q"><textarea class="ans" id="rt" placeholder="默写这一句（含标点）" style="min-height:80px"></textarea></div>
+      <div class="actions">
+        <button class="btn primary" id="rcheck">提交批改</button>
+        <button class="btn" id="rhint">${st.hint ? "隐藏上句" : "显示上句"}</button>
+        <button class="btn" id="rnext">下一句</button>
+      </div>
+      <div id="rfb"></div>`;
+    }
+
+    function paint() {
+      root.innerHTML = head + (st.mode === "full" ? fullHTML() : sentHTML());
+      bind();
+    }
+
+    function bind() {
+      $$("[data-mode]").forEach((b) =>
+        b.addEventListener("click", () => {
+          if (b.dataset.mode === st.mode) return;
+          st.mode = b.dataset.mode;
+          paint();
+        })
+      );
+
+      $("#rcheck").addEventListener("click", () => {
+        if (st.mode === "full") {
+          const g = gradeRecite($("#rt").value, it.text);
+          const tip = markRecite(title, g.errors);
+          $("#rfb").innerHTML = `<div class="card"><h3>得分 ${g.score} / 10</h3><p class="tiny">错漏 ${g.errors} 字 · ${tip}</p><div class="diff">${diffHTML(
+            g.ops
+          )}</div><details><summary>原文</summary><div class="answer">${esc(it.text)}</div></details></div>`;
+          return;
+        }
+        const cur = sents[st.idx];
+        const g = gradeRecite($("#rt").value, cur.text);
+        const tip = markRecite(title, g.errors, false);
+        if (g.errors === 0) st.ok.add(st.idx);
+        $("#rfb").innerHTML = `<div class="card"><h3>${g.errors === 0 ? "这一句对了" : "错漏 " + g.errors + " 字"}</h3>
+          <p class="tiny">${tip}</p><div class="diff">${diffHTML(g.ops)}</div>
+          <div class="answer" style="margin-top:8px">${esc(cur.text)}</div></div>`;
+        const num = $("#rstatus");
+        if (num) num.textContent = `第 ${cur.para} 段 · 第 ${st.idx + 1} / ${sents.length} 句${st.ok.size ? ` · 已答对 ${st.ok.size} 句` : ""}`;
+      });
+
+      if ($("#rshow")) {
+        $("#rshow").addEventListener("click", () => {
+          $("#rfb").innerHTML = `<div class="card"><h3>原文</h3><div class="answer">${esc(A.sentenceTextOf(it))}</div></div>`;
+        });
+      }
+      if ($("#rhint")) {
+        $("#rhint").addEventListener("click", () => {
+          st.hint = !st.hint;
+          paint();
+        });
+      }
+      if ($("#rnext")) {
+        $("#rnext").addEventListener("click", () => {
+          if (st.idx >= sents.length - 1) return toast("已经是最后一句");
+          st.idx += 1;
+          paint();
+        });
+      }
+    }
+
+    paint();
   }
 
   /* 暴露 */
