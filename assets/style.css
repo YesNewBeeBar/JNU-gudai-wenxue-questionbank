@@ -13,6 +13,8 @@
   --r:14px;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+/* .actions / .card 这类自带 display 的类会盖掉 hidden 属性，这里让 hidden 说了算 */
+[hidden]{display:none!important}
 html,body{margin:0;padding:0}
 /* 这套配色只有浅色版。声明 only light 让手机浏览器/微信的自动深色别强行反色，
    否则输入框的文字会被刷成白色，白底上就看不见打进去的字 */
