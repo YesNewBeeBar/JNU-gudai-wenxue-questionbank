@@ -228,6 +228,10 @@
           <b>开始模拟考 <span class="seal">100 分</span></b>
           <span>限时 ${DB.data.settings.duration} 分钟 · 交卷后逐题对答案</span>
         </div>
+        <div class="tile wide" data-nav="/lite">
+          <b>背诵精简版 <span class="seal">期末范围</span></b>
+          <span>范围里只有 ${scopeCount()} 篇，按《诗经》《论语》到《古诗十九首》分组</span>
+        </div>
         <div class="tile" data-nav="/practice"><b>分章练习</b><span>按朝代/篇章刷题，立即看解析</span></div>
         <div class="tile" data-nav="/mistakes"><b>错题本</b><span>${wrongN ? wrongN + " 道待复习" : "还没有错题"}</span></div>
         <div class="tile" data-nav="/texts"><b>背诵篇目</b><span>${(window.TEXTS || []).length} 篇原文，可自测默写</span></div>
@@ -246,39 +250,16 @@
   }
 
   /* ---------- 背诵篇目 ---------- */
-  function viewTexts(root) {
-    const all = window.TEXTS || [];
-    root.innerHTML = `${topBar()}
-      <h2 style="font-size:18px;margin:10px 2px">背诵篇目</h2>
-      <p class="muted" style="margin:0 2px 10px">共 ${all.length} 篇。点篇名展开原文，可「默写自测」。</p>
-      <input class="search" id="tsearch" placeholder="搜索篇名、句子或书名">
-      <div id="tlist"></div>`;
+  function titemHTML(x) {
+    return `<div class="titem" data-ti="${esc(x.title)}">
+      <b>${esc(x.title)}</b><span class="meta">${x.text.length} 字</span>
+      <div class="tbody" hidden>${esc(x.text)}</div>
+      <div class="actions" hidden><button class="btn small" data-recite="${esc(x.title)}">默写自测</button></div>
+    </div>`;
+  }
 
-    const list = $("#tlist");
-    const draw = (kw) => {
-      const q = (kw || "").trim();
-      const items = all.filter((x) => !q || (x.title + x.book + x.text).includes(q));
-      const groups = {};
-      items.forEach((x) => {
-        const k = x.book;
-        (groups[k] = groups[k] || []).push(x);
-      });
-      list.innerHTML = Object.keys(groups)
-        .map(
-          (book) => `<div class="card"><h3>${esc(book)}</h3>${groups[book]
-            .map(
-              (x, i) => `<div class="titem" data-ti="${esc(x.title)}">
-                <b>${esc(x.title)}</b><span class="meta">${x.text.length} 字</span>
-                <div class="tbody" hidden>${esc(x.text)}</div>
-                <div class="actions" hidden><button class="btn small" data-recite="${esc(x.title)}">默写自测</button></div>
-              </div>`
-            )
-            .join("")}</div>`
-        )
-        .join("") || `<div class="empty">没有找到「${esc(q)}」</div>`;
-    };
-    draw("");
-    $("#tsearch").addEventListener("input", (e) => draw(e.target.value));
+  // 点篇名展开原文；点「默写自测」跳转
+  function bindTextList(list) {
     list.addEventListener("click", (e) => {
       const rc = e.target.closest("[data-recite]");
       if (rc) {
@@ -293,6 +274,85 @@
       body.hidden = !body.hidden;
       act.hidden = body.hidden;
     });
+  }
+
+  /* ---------- 背诵范围 ---------- */
+  const SCOPE_ITEMS = (window.SCOPE && window.SCOPE.items) || [];
+
+  function inScope(t, item) {
+    if (item.books) return item.books.indexOf(t.book) >= 0;
+    if (item.book && t.book !== item.book) return false;
+    if (!item.sections) return true;
+    return item.sections.some((s) => (t.section || "").indexOf(s) >= 0);
+  }
+
+  // 按范围顺序给出每组篇目；范围内没收录的组也会返回（texts 为空）
+  function scopeGroups() {
+    return SCOPE_ITEMS.map((item) => ({ item, texts: (window.TEXTS || []).filter((t) => inScope(t, item)) }));
+  }
+
+  function scopeCount() {
+    return scopeGroups().reduce((n, g) => n + g.texts.length, 0);
+  }
+
+  function viewLite(root) {
+    const groups = scopeGroups();
+    const total = groups.reduce((n, g) => n + g.texts.length, 0);
+    const missing = groups.filter((g) => !g.texts.length);
+    root.innerHTML = `${topBar()}
+      <h2 style="font-size:18px;margin:10px 2px">背诵精简版</h2>
+      <p class="muted" style="margin:0 2px 10px">${esc((window.SCOPE && window.SCOPE.label) || "期末背诵范围")}共 ${groups.length} 类、${total} 篇。点篇名展开原文，可「默写自测」。</p>
+      <div class="actions" style="margin:0 2px 10px">
+        <button class="btn small primary" id="expandAll">展开全部</button>
+        <button class="btn small" data-nav="/texts">看全文版（${(window.TEXTS || []).length} 篇）</button>
+      </div>
+      <div id="tlist">${groups
+        .map(
+          ({ item, texts }) => `<div class="section"><h2>${esc(item.no)}、${esc(item.name)}</h2>
+          <div class="rule">${esc(item.detail || "")}${item.detail ? " · " : ""}${texts.length} 篇</div></div>
+          <div class="card">${texts.length ? texts.map(titemHTML).join("") : `<div class="empty">题库暂未收录这部分原文</div>`}</div>`
+        )
+        .join("")}</div>`;
+
+    bindTextList($("#tlist"));
+    const btn = $("#expandAll");
+    btn.addEventListener("click", () => {
+      const open = btn.dataset.open !== "1";
+      btn.dataset.open = open ? "1" : "0";
+      btn.textContent = open ? "收起全部" : "展开全部";
+      $$("#tlist .titem").forEach((it) => {
+        it.querySelector(".tbody").hidden = !open;
+        it.querySelector(".actions").hidden = !open;
+      });
+    });
+  }
+
+  function viewTexts(root) {
+    const all = window.TEXTS || [];
+    root.innerHTML = `${topBar()}
+      <h2 style="font-size:18px;margin:10px 2px">背诵篇目</h2>
+      <p class="muted" style="margin:0 2px 10px">共 ${all.length} 篇。点篇名展开原文，可「默写自测」。</p>
+      <div class="actions" style="margin:0 2px 10px"><button class="btn small" data-nav="/lite">只看期末背诵范围（${scopeCount()} 篇）</button></div>
+      <input class="search" id="tsearch" placeholder="搜索篇名、句子或书名">
+      <div id="tlist"></div>`;
+
+    const list = $("#tlist");
+    const draw = (kw) => {
+      const q = (kw || "").trim();
+      const items = all.filter((x) => !q || (x.title + x.book + x.text).includes(q));
+      const groups = {};
+      items.forEach((x) => {
+        const k = x.book;
+        (groups[k] = groups[k] || []).push(x);
+      });
+      list.innerHTML =
+        Object.keys(groups)
+          .map((book) => `<div class="card"><h3>${esc(book)}</h3>${groups[book].map(titemHTML).join("")}</div>`)
+          .join("") || `<div class="empty">没有找到「${esc(q)}」</div>`;
+    };
+    draw("");
+    $("#tsearch").addEventListener("input", (e) => draw(e.target.value));
+    bindTextList(list);
   }
 
   /* ---------- 成绩统计 ---------- */
@@ -579,6 +639,7 @@
 
   VIEWS.home = viewHome;
   VIEWS.texts = viewTexts;
+  VIEWS.lite = viewLite;
   VIEWS.stats = viewStats;
   VIEWS.mistakes = viewMistakes;
   VIEWS.settings = viewSettings;

@@ -1,5 +1,5 @@
 /* 离线缓存：首次打开后，断网也能做题 */
-const CACHE = "gdwx-v4";
+const CACHE = "gdwx-v5";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,6 +10,7 @@ const ASSETS = [
   "./assets/icon.svg",
   "./data/t2s.js",
   "./data/texts.js",
+  "./data/scope.js",
   "./data/fills.js",
   "./data/recites.js",
   "./data/terms.js",

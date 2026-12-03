@@ -4,7 +4,7 @@ const vm = require("vm");
 
 const ctx = { window: {} };
 vm.createContext(ctx);
-for (const f of ["t2s", "texts", "fills", "recites", "terms", "shorts", "essays"]) {
+for (const f of ["t2s", "texts", "scope", "fills", "recites", "terms", "shorts", "essays"]) {
   vm.runInContext(fs.readFileSync(`data/${f}.js`, "utf8"), ctx, { filename: f });
 }
 const w = ctx.window;
@@ -63,6 +63,28 @@ w.FILLS.forEach((it) => {
   it.blanks.forEach((b) => { if (!b.a || b.a.length < 1) bad(`${it.id} 空答案`); });
   if (it.stem.includes("＿＿＿＿")) bad(`${it.id} 连续空`);
 });
+
+// 背诵范围：每类都要能在题库里找到篇目，且同一篇不能被两类重复计入
+const inScope = (t, it) => {
+  if (it.books) return it.books.indexOf(t.book) >= 0;
+  if (it.book && t.book !== it.book) return false;
+  if (!it.sections) return true;
+  return it.sections.some((s) => (t.section || "").indexOf(s) >= 0);
+};
+const scopeOwner = new Map();
+let scopeTotal = 0;
+const scopeItems = (w.SCOPE && w.SCOPE.items) || [];
+if (!scopeItems.length) bad("缺少 data/scope.js 的背诵范围数据");
+scopeItems.forEach((it) => {
+  const list = w.TEXTS.filter((t) => inScope(t, it));
+  if (!list.length) bad(`背诵范围「${it.no}、${it.name}」在题库里找不到对应篇目`);
+  list.forEach((t) => {
+    if (scopeOwner.has(t.title)) bad(`篇目「${t.title}」同时被范围 ${scopeOwner.get(t.title)} 和 ${it.no} 收录`);
+    scopeOwner.set(t.title, it.no);
+  });
+  scopeTotal += list.length;
+});
+console.log(`背诵范围 ${scopeItems.length} 类，精简版 ${scopeTotal} 篇 / 全文 ${w.TEXTS.length} 篇`);
 
 // 章分布
 const chs = {};
