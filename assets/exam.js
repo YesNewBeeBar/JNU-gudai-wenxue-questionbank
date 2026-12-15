@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   const A = window.APP;
-  const { norm, esc, $, $$, toast, go, shuffle, sample, DB, sectionName } = A;
+  const { norm, esc, $, $$, toast, go, shuffle, sample, DB, sectionName, icon, r1 } = A;
 
   const SKEY = "gdwx.session.v1";
   const DUR = () => DB.data.settings.duration || 150;
@@ -98,18 +98,22 @@
   }
 
   /* ================= 计时 ================= */
+  function paintTimer() {
+    const el = $("#timer");
+    if (!el || !session) return;
+    const left = Math.max(0, session.deadline - Date.now());
+    const m = Math.floor(left / 60000);
+    const s = Math.floor((left % 60000) / 1000);
+    const txt = el.querySelector("b") || el;
+    txt.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    el.classList.toggle("warn", left < 5 * 60000);
+  }
   function startTimer() {
     stopTimer();
+    paintTimer(); // 进页面就显示剩余时间，不等第一秒
     tick = setInterval(() => {
-      const left = Math.max(0, session.deadline - Date.now());
-      const el = $("#timer");
-      if (el) {
-        const m = Math.floor(left / 60000);
-        const s = Math.floor((left % 60000) / 1000);
-        el.textContent = String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
-        el.classList.toggle("warn", left < 5 * 60000);
-      }
-      if (left <= 0) {
+      paintTimer();
+      if (Math.max(0, session.deadline - Date.now()) <= 0) {
         stopTimer();
         submitExam(true);
       }
@@ -142,13 +146,13 @@
     if (session.submitted) return go("/result");
 
     const p = session.paper;
-    const totalQ = 5 + p.fills.length + 3 + p.shorts.length + p.essays.length * 3;
     root.innerHTML = `
     <div class="exambar">
       <div class="row">
-        <button class="iconbtn back" data-back="/home" data-back-confirm="离开考试？已填的答案会保留，回来可以接着答，计时不会停。">← 返回</button>
-        <div class="bartitle" style="font-size:13px;letter-spacing:.06em">中国古代文学史（一）· 模拟卷</div>
-        <div class="timer" id="timer">--:--</div>
+        <button class="iconbtn back" data-back="/home" data-back-confirm="离开考试？已填的答案会保留，回来可以接着答，计时不会停。">${icon("back")}<span>返回</span></button>
+        <div class="bartitle">模拟卷</div>
+        <span class="answered" id="answered"></span>
+        <div class="timer" id="timer">${icon("clock")}<b>--:--</b></div>
       </div>
       <div class="progress"><i id="pbar"></i></div>
     </div>
@@ -168,20 +172,16 @@
       ${sectionHTML("五、分析论述题", "共 2 题，每题 20 分，计 40 分。含标点、字词解释与论述。")}
       <div id="sec-essay">${p.essays.map((it, i) => essayHTML(it, i)).join("")}</div>
     </div>
-    <div class="card" style="margin-top:20px">
-      <p class="muted" style="margin-top:0">交卷前请检查：填空是否漏空、默写是否选好一题、论述是否写完标点。</p>
-      <button class="btn primary" style="width:100%" id="submitBtn">交卷并批改</button>
+    <div class="card">
+      <p class="muted" id="submitHint" style="margin:0"></p>
+      <button class="btn primary block" id="submitBtn">交卷并批改</button>
     </div>`;
 
     startTimer();
     // restore answers
     restoreAnswers();
     // progress
-    const upd = () => {
-      const done = countAnswered();
-      $("#pbar").style.width = Math.min(100, (done / totalQ) * 100) + "%";
-    };
-    upd();
+    updateProgress();
     root.oninput = onInput;
     root.onchange = onInput;
     $("#submitBtn").addEventListener("click", () => {
@@ -190,12 +190,22 @@
     root.onclick = onExamClick;
   }
 
+  // 一份卷子里实际要作答的题数：名词解释 + 填空题（按题算）+ 默写 1 题 + 简答 + 论述
+  function progressTotal() {
+    const p = session.paper;
+    return 5 + p.fills.length + 1 + p.shorts.length + p.essays.length;
+  }
+
   function updateProgress() {
     const bar = $("#pbar");
     if (!bar || !session || !session.paper) return;
-    const p = session.paper;
-    const total = 5 + p.fills.length + 1 + p.shorts.length + p.essays.length;
-    bar.style.width = Math.min(100, (countAnswered() / total) * 100) + "%";
+    const total = progressTotal();
+    const done = countAnswered();
+    bar.style.width = Math.min(100, (done / total) * 100) + "%";
+    const counter = $("#answered");
+    if (counter) counter.textContent = `已答 ${done} / ${total}`;
+    const hint = $("#submitHint");
+    if (hint) hint.textContent = done >= total ? `${total} 题已全部作答，交卷后不能再修改。` : `还有 ${total - done} 题未作答，交卷后不能再修改。`;
   }
 
   function countAnswered() {
@@ -237,13 +247,13 @@
   }
 
   function reciteHTML(list) {
-    if (!list.length) return `<div class="empty">题库暂无默写题</div>`;
+    if (!list.length) return `<div class="empty">${icon("inbox")}题库暂无默写题</div>`;
     return `<div class="q">
       <div class="chips" id="recitePick">
         ${list.map((it, i) => `<span class="chip" data-pick="${i}">第 ${i + 1} 题 · ${esc(it.title)}</span>`).join("")}
       </div>
-      <div id="reciteHint" class="tiny" style="margin:4px 0 8px">先选一题，再默写。提示首句：<a href="#" id="hintToggle">显示</a></div>
-      <div id="reciteStem" class="muted" style="margin-bottom:6px"></div>
+      <div id="reciteHint" class="tiny">先选一题，再默写。提示首句：<a href="#" id="hintToggle">显示</a></div>
+      <div id="reciteStem" class="muted"></div>
       <textarea class="ans" id="reciteInput" data-k="recite" placeholder="在此默写所选篇目" style="min-height:160px"></textarea>
     </div>`;
   }
@@ -259,18 +269,18 @@
     const clauses = it.clauses || [];
     return `<div class="q" data-type="essay" data-id="${it.id}">
       <div class="qh"><span class="no">${i + 1}.</span><span class="stem">${esc(it.title)}</span></div>
-      <p class="tiny" style="margin:0 0 6px">① 给下面这段文字加标点（点标点框，再从下方选符号）</p>
+      <p class="tiny" style="margin:0">① 给下面这段文字加标点（点标点框，再从下方选符号）</p>
       <div class="material" data-essay="${it.id}">${clauses
-        .map((c, k) => `<span class="clause">${esc(c.t)}<span class="punct empty" data-p="${k}"></span></span>`)
+        .map((c, k) => `<span class="clause">${esc(c.t)}<span class="punct unset" data-p="${k}"></span></span>`)
         .join("")}</div>
       <div class="pal" data-pal="${it.id}">${["，", "。", "；", "：", "？", "！", "、", "“", "”", "《", "》", "「", "」"]
         .map((x) => `<button type="button" data-punct="${x}">${x}</button>`)
         .join("")}<button type="button" data-punct="__DEL__">退格</button></div>
-      <p class="tiny" style="margin:10px 0 4px">② 解释加点词</p>
+      <p class="tiny" style="margin:0">② 解释加点词</p>
       <div class="terms">${(it.terms || [])
-        .map((t, k) => `<div style="display:flex;gap:8px;align-items:center;margin:4px 0"><b style="min-width:3.4em">${esc(t.w)}</b><input class="blank" style="flex:1;text-align:left;width:auto" data-k="essay-term" data-id="${it.id}" data-w="${esc(t.w)}" placeholder="释义"></div>`)
+        .map((t, k) => `<div class="termrow"><b>${esc(t.w)}</b><input class="blank" data-k="essay-term" data-id="${it.id}" data-w="${esc(t.w)}" placeholder="释义"></div>`)
         .join("")}</div>
-      <p class="tiny" style="margin:12px 0 4px">③ ${esc(it.q)}</p>
+      <p class="tiny" style="margin:0">③ ${esc(it.q)}</p>
       <textarea class="ans" data-k="essay-text" data-id="${it.id}" placeholder="约 500 字"></textarea>
     </div>`;
   }
@@ -311,7 +321,7 @@
       const ch = pbtn.dataset.punct;
       if (ch === "__DEL__") activePunct.textContent = activePunct.textContent.slice(0, -1);
       else activePunct.textContent += ch;
-      activePunct.classList.toggle("empty", !activePunct.textContent);
+      activePunct.classList.toggle("unset", !activePunct.textContent);
       const eid = activePunct.closest("[data-essay]").dataset.essay;
       const k = +activePunct.dataset.p;
       const entry = (session.ans.essays[eid] = session.ans.essays[eid] || {});
@@ -379,7 +389,7 @@
         const el = $(`[data-essay="${it.id}"] .punct[data-p="${k}"]`);
         if (el) {
           el.textContent = v;
-          el.classList.remove("empty");
+          el.classList.remove("unset");
         }
       });
       Object.entries(en.t || {}).forEach(([w, v]) => {
@@ -565,34 +575,55 @@
   }
 
   /* ================= 结果页 ================= */
+  const SECTION_KEYS = ["term", "fill", "recite", "short", "essay"];
+
+  // 分项得分条：题型 | 条 | 得分率 | 得分/满分
+  function sectionMeters(r) {
+    return SECTION_KEYS.map((k) => {
+      const s = r.sections[k];
+      const p = s.max ? s.got / s.max : 0;
+      return `<div class="meter">
+        <span>${sectionName(k)}</span>
+        <div class="track"><i class="fill" style="width:${Math.round(p * 100)}%"></i></div>
+        <span class="pct">${Math.round(p * 100)}%</span>
+        <span class="got">${r1(s.got)} / ${s.max}</span>
+      </div>`;
+    }).join("");
+  }
+
+  // 成绩单一句话摘要：全部是算出来的数，不写评价性标签
+  function resultSummary(r) {
+    const weakest = SECTION_KEYS.slice()
+      .map((k) => ({ k, p: r.sections[k].max ? r.sections[k].got / r.sections[k].max : 1 }))
+      .sort((a, b) => a.p - b.p)[0];
+    return `用时 ${session.minutes || "—"} 分钟 · 距满分差 ${r1(r.max - r.total)} 分 · 得分率最低：${sectionName(weakest.k)} ${Math.round(weakest.p * 100)}%`;
+  }
+
   function viewResult(root) {
     if (!session) loadSession();
     if (!session || !session.result) {
       root.innerHTML = `${A.topBar({ title: "成绩单", sub: "", back: "/home", fixed: true })}
-        <div class="empty">没有可查看的成绩。<br><button class="btn" data-nav="/home">回首页</button></div>`;
+        <div class="empty">${icon("inbox")}没有可查看的成绩。<button class="btn" data-nav="/home">回首页</button></div>`;
       return;
     }
-    const p = session.paper;
     const r = session.result;
-    const grade = r.total >= 90 ? "稳" : r.total >= 80 ? "不错" : r.total >= 60 ? "要补" : "危险";
+    // 不用"稳/要补"这类标签，直接给数据：离满分差多少、哪个题型拖分
     root.innerHTML = `
       <div class="exambar"><div class="row">
-        <button class="iconbtn back" data-back="/home" data-back-fixed="1">← 返回</button>
-        <div class="bartitle" style="font-size:13px">成绩单</div>
+        <button class="iconbtn back" data-back="/home" data-back-fixed="1">${icon("back")}<span>返回</span></button>
+        <div class="bartitle">成绩单</div>
       </div></div>
       <div class="card">
-        <div class="score"><b>${r.total}</b><span> / 100 · ${grade}</span></div>
-        <p class="muted" style="text-align:center;margin:4px 0 0">用时 ${session.minutes || "—"} 分钟 · 客观题已自动判分；主观题勾选得分点后，分数与错题本会同步更新</p>
-        <table class="bt">
-          <tr><th>题型</th><th>得分</th><th>满分</th></tr>
-          ${["term", "fill", "recite", "short", "essay"].map((k) => `<tr><td>${sectionName(k)}</td><td><b>${r.sections[k].got}</b></td><td>${r.sections[k].max}</td></tr>`).join("")}
-        </table>
+        <div class="score"><b id="totalScore">${r.total}</b><span>/ ${r.max}</span></div>
+        <p class="muted" id="resultSummary" style="margin:0">${resultSummary(r)}</p>
+        <div id="secMeters">${sectionMeters(r)}</div>
+        <p class="tiny" style="margin:0">填空、默写已自动判分；主观题勾选得分点后，分数和错题本会同步更新。</p>
       </div>
       <div id="review"></div>
       <div class="card">
         <div class="actions">
-          <button class="btn primary" id="again">再考一次</button>
-          <button class="btn" data-nav="/mistakes">去错题本</button>
+          <button class="btn primary" id="again">${icon("redo")}再考一次</button>
+          <button class="btn" data-nav="/mistakes">${icon("flag")}去错题本</button>
         </div>
       </div>`;
 
@@ -614,10 +645,10 @@
     parts.push(`<div class="section"><h2>一、名词解释</h2><div class="rule">每题 3 分，对照得分点勾选</div></div>`);
     p.terms.forEach((it, i) => parts.push(termReview(it, i)));
 
-    parts.push(`<div class="section"><h2>二、填空题</h2><div class="rule">每空 0.5 分</div></div>`);
+    parts.push(`<div class="section"><h2>二、填空题</h2><div class="rule">每空 0.5 分 · 划掉的是你写的，加粗的是正确答案</div></div>`);
     p.fills.forEach((it, i) => parts.push(fillReview(it, i)));
 
-    parts.push(`<div class="section"><h2>三、默写题</h2><div class="rule">错一字扣 1 分，封顶扣 3 分</div></div>`);
+    parts.push(`<div class="section"><h2>三、默写题</h2><div class="rule">错一字扣 1 分，封顶扣 3 分 · 底色是写错或多写的字，虚线是漏写的字</div></div>`);
     parts.push(reciteReview());
 
     parts.push(`<div class="section"><h2>四、简答题</h2><div class="rule">每题 10 分，对照要点勾选</div></div>`);
@@ -662,8 +693,9 @@
       body += esc(seg);
       if (k < parts.length - 1) {
         const d = det[it.id + ":" + k] || {};
-        body += `<span class="${d.ok ? "badge g" : "badge r"}">${esc(d.user || "空")}</span>`;
-        if (!d.ok) body += `<b style="color:var(--red)">（${esc(d.ans)}）</b>`;
+        body += d.ok
+          ? `<span class="fillok">${esc(d.user)}</span>`
+          : `<span class="fillbad">${esc(d.user || "空")}</span><span class="fillans">${esc(d.ans)}</span>`;
       }
     });
     return `<div class="q"><div class="qh"><span class="no">${i + 1}.</span><span class="stem">${body}</span></div>
@@ -682,7 +714,7 @@
       : "";
     return `<div class="q">
       <div class="qh"><span class="no">默写</span><span class="stem">${esc(it ? it.title : "")} <span class="badge ${g.score >= 7 ? "g" : "r"}">${g.score} / 10</span></span></div>
-      <div class="tiny">错漏 ${g.errors} 字${g.capped ? "（已封顶扣 3 分）" : ""}。红色为你写错/多写的字，波浪线为漏写的字。</div>
+      <div class="tiny">错漏 ${g.errors} 字${g.capped ? "（已封顶扣 3 分）" : ""}</div>
       ${diff}
       <details><summary>你写的全文</summary><div class="answer">${esc(session.ans.recite.text || "")}</div></details>
       <details open><summary>原文</summary><div class="answer">${esc(it ? it.text : "")}</div></details>
@@ -718,7 +750,7 @@
       .map((t) => {
         const u = (entry.t || {})[t.w] || "";
         const ok = norm(u) && String(t.a).split("/").map(norm).some((x) => x === norm(u) || norm(u).includes(x));
-        return `<div style="margin:4px 0"><b>${esc(t.w)}</b>：你答「${esc(u || "空")}」 ${ok ? '<span class="badge g">对</span>' : `<span class="badge r">错</span> 参考：${esc(t.a)}`}</div>`;
+        return `<div class="termrow"><b>${esc(t.w)}</b><span>你答「${esc(u || "空")}」</span>${ok ? '<span class="badge g">对</span>' : `<span class="badge r">错</span><span class="tiny">参考：${esc(t.a)}</span>`}</div>`;
       })
       .join("");
     return `<div class="q">
@@ -849,20 +881,12 @@ ${answer}
     syncMistakes();
     saveSession();
     const r = session.result;
-    const scoreEl = $(".score b");
+    const scoreEl = $("#totalScore");
     if (scoreEl) scoreEl.textContent = r.total;
-    updateSectionTable();
-  }
-
-  function updateSectionTable() {
-    const r = session.result;
-    const map = { 名词解释: "term", 填空: "fill", 默写: "recite", 简答: "short", 论述: "essay" };
-    document.querySelectorAll(".card table.bt tr").forEach((tr) => {
-      const first = tr.children[0];
-      if (!first) return;
-      const k = map[first.textContent.trim()];
-      if (k && tr.children[1]) tr.children[1].innerHTML = "<b>" + r.sections[k].got + "</b>";
-    });
+    const host = $("#secMeters");
+    if (host) host.innerHTML = sectionMeters(r);
+    const sum = $("#resultSummary");
+    if (sum) sum.textContent = resultSummary(r);
   }
 
   /* ================= 练习模式 ================= */
@@ -887,21 +911,26 @@ ${answer}
     const chs = A.chapterList();
     const ch = qs.get("ch") || "";
     const type = qs.get("type") || "";
+    const poolSize = (t) => (window[{ term: "TERMS", fill: "FILLS", short: "SHORTS", essay: "ESSAYS" }[t]] || []).length;
+    const allSize = poolSize("term") + poolSize("fill") + poolSize("short") + poolSize("essay");
     root.innerHTML = `
       ${A.topBar({ title: "分章练习", sub: "选范围，立即批改" })}
       <div class="card">
-        <h3>范围</h3>
-        <select id="pch" style="width:100%"><option value="">全部章节</option>${chs.map((c) => `<option ${c === ch ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
-        <h3 style="margin-top:14px">题型</h3>
-        <select id="ptype" style="width:100%">
-          <option value="">全部题型</option>
-          ${[["term", "名词解释"], ["fill", "填空"], ["short", "简答"], ["essay", "分析论述"]].map(([v, n]) => `<option value="${v}" ${v === type ? "selected" : ""}>${n}</option>`).join("")}
-        </select>
-        <h3 style="margin-top:14px">题量</h3>
-        <select id="pnum" style="width:100%"><option>5</option><option selected>10</option><option>20</option></select>
-        <div class="actions"><button class="btn primary" id="pstart" style="width:100%">开始练习</button></div>
+        <label class="field"><span>章节</span>
+          <select id="pch"><option value="">全部章节</option>${chs.map((c) => `<option ${c === ch ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+        </label>
+        <label class="field"><span>题型</span>
+          <select id="ptype">
+            <option value="">全部题型（${allSize} 题）</option>
+            ${[["term", "名词解释"], ["fill", "填空"], ["short", "简答"], ["essay", "分析论述"]].map(([v, n]) => `<option value="${v}" ${v === type ? "selected" : ""}>${n}（${poolSize(v)} 题）</option>`).join("")}
+          </select>
+        </label>
+        <label class="field"><span>题量</span>
+          <select id="pnum"><option>5</option><option selected>10</option><option>20</option></select>
+        </label>
+        <button class="btn primary block" id="pstart">开始练习</button>
       </div>
-      <p class="muted" style="padding:0 4px">练习会立即判分并显示答案，答错的题自动进错题本。</p>`;
+      <p class="muted" style="margin:0">练习会立即判分并显示答案，答错的题自动进错题本。</p>`;
     $("#pstart").addEventListener("click", () => {
       const c = $("#pch").value, t = $("#ptype").value, n = +$("#pnum").value;
       const pools = { term: window.TERMS, fill: window.FILLS, short: window.SHORTS, essay: window.ESSAYS };
@@ -925,8 +954,8 @@ ${answer}
     if (practice.idx >= practice.list.length) {
       root.innerHTML = `${A.topBar({ title: "这一组练完了", sub: "", back: "/practice", fixed: true })}
         <div class="card" style="text-align:center">
-        <h3>这一组练完了</h3><p class="muted">共 ${practice.list.length} 题</p>
-        <div class="actions" style="justify-content:center"><button class="btn primary" data-nav="/practice">再来一组</button><button class="btn" data-nav="/mistakes">看错题</button></div></div>`;
+        <h3>这一组练完了</h3><p class="muted" style="margin:0">共 ${practice.list.length} 题</p>
+        <div class="actions" style="justify-content:center"><button class="btn primary" data-nav="/practice">${icon("redo")}再来一组</button><button class="btn" data-nav="/mistakes">${icon("flag")}看错题</button></div></div>`;
       return;
     }
     const cur = practice.list[practice.idx];
@@ -946,7 +975,7 @@ ${answer}
     } else if (type === "short") {
       body = `<div class="stem">${esc(it.q)}</div><textarea class="ans" id="pans" placeholder="约 300 字"></textarea>`;
     } else if (type === "essay") {
-      body = `<div class="stem">${esc(it.title)}</div><p class="muted" style="font-size:13px">练习模式下只练论述部分；标点请到模拟卷里练。</p><textarea class="ans" id="pans" placeholder="500 字"></textarea>`;
+      body = `<div class="stem">${esc(it.title)}</div><p class="muted" style="margin:0">练习模式只练论述部分；标点请到模拟卷里练。</p><textarea class="ans" id="pans" placeholder="500 字"></textarea>`;
     }
     root.innerHTML = `
     ${A.topBar({
@@ -957,7 +986,7 @@ ${answer}
       confirm: "退出练习？这道题的作答不会保存。",
     })}
       <div class="q">${body}</div>
-      <div class="actions"><button class="btn primary" id="pcheck">对照答案</button><button class="btn" id="pnext">下一题</button></div>
+      <div class="actions"><button class="btn primary" id="pcheck">${icon("check")}对照答案</button><button class="btn" id="pnext">下一题${icon("next")}</button></div>
       <div id="pfb"></div>`;
 
     $("#pcheck").addEventListener("click", () => checkPractice(cur, root));
@@ -986,7 +1015,8 @@ ${answer}
       it.blanks.forEach((b, k) => {
         const el = $("#pb" + k);
         const good = norm(el.value) === norm(b.a);
-        el.style.borderColor = good ? "var(--green)" : "var(--red)";
+        el.classList.toggle("ok", good);
+        el.classList.toggle("bad", !good);
         if (!good) all = false;
       });
       fb.innerHTML = `<div class="fb ${all ? "ok" : "bad"}"><b>${all ? "全对" : "有错"}</b><br>答案：${it.blanks
@@ -997,7 +1027,7 @@ ${answer}
     const pts = (it.points || []).map((p) => `<li><span>${esc(p.t)}</span><span class="w">${p.w} 分</span></li>`).join("");
     fb.innerHTML = `<div class="fb info"><b>参考答案</b><div class="answer" style="margin-top:6px">${esc(it.answer)}</div>
       ${pts ? `<div class="tiny" style="margin-top:8px">对照要点：</div><ul class="points">${pts}</ul>` : ""}
-      <div class="actions"><button class="btn small" data-mark="ok">答对了，移出错题</button>
+      <div class="actions" style="margin-top:8px"><button class="btn small" data-mark="ok">${icon("check")}答对了，移出错题</button>
       <button class="btn small ghost" data-mark="bad">仍不会，留在错题本</button></div></div>`;
     fb.querySelectorAll("[data-mark]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1048,7 +1078,7 @@ ${answer}
     const modeRow = () =>
       sents.length < 2
         ? ""
-        : `<div class="actions" style="margin:0 2px 10px">
+        : `<div class="actions">
             <button class="btn small ${st.mode === "full" ? "primary" : ""}" data-mode="full">整篇</button>
             <button class="btn small ${st.mode === "sent" ? "primary" : ""}" data-mode="sent">逐句（${sents.length} 句）</button>
           </div>`;
@@ -1056,7 +1086,7 @@ ${answer}
     function fullHTML() {
       return `${modeRow()}
       <div class="q"><textarea class="ans" id="rt" placeholder="默写全文或选段" style="min-height:200px"></textarea></div>
-      <div class="actions"><button class="btn primary" id="rcheck">提交批改</button><button class="btn" id="rshow">直接看原文</button></div>
+      <div class="actions"><button class="btn primary" id="rcheck">${icon("check")}提交批改</button><button class="btn" id="rshow">直接看原文</button></div>
       <div id="rfb"></div>`;
     }
 
@@ -1064,21 +1094,19 @@ ${answer}
       const cur = sents[Math.min(st.idx, sents.length - 1)];
       const prev = st.idx > 0 ? sents[st.idx - 1].text : "";
       return `${modeRow()}
-      <div class="muted" id="rstatus" style="margin:0 2px 8px">第 ${cur.para} 段 · 第 ${st.idx + 1} / ${sents.length} 句${
+      <div class="muted" id="rstatus">第 ${cur.para} 段 · 第 ${st.idx + 1} / ${sents.length} 句${
         st.ok.size ? ` · 已答对 ${st.ok.size} 句` : ""
       }</div>
       ${
         st.hint
-          ? `<div class="card" style="padding:10px 12px;margin-bottom:10px"><div class="tiny">上一句</div><div class="answer" style="margin:4px 0 0">${esc(
-              prev || "（这是全篇第一句，没有上句）"
-            )}</div></div>`
+          ? `<div class="card"><div class="tiny">上一句</div><div class="answer">${esc(prev || "（这是全篇第一句，没有上句）")}</div></div>`
           : ""
       }
       <div class="q"><textarea class="ans" id="rt" placeholder="默写这一句（含标点）" style="min-height:80px"></textarea></div>
       <div class="actions">
-        <button class="btn primary" id="rcheck">提交批改</button>
+        <button class="btn primary" id="rcheck">${icon("check")}提交批改</button>
         <button class="btn" id="rhint">${st.hint ? "隐藏上句" : "显示上句"}</button>
-        <button class="btn" id="rnext">下一句</button>
+        <button class="btn" id="rnext">下一句${icon("next")}</button>
       </div>
       <div id="rfb"></div>`;
     }
