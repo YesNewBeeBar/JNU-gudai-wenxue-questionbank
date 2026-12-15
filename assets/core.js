@@ -419,6 +419,25 @@
     it.classList.toggle("open", open);
   }
 
+  // 单个字所在的那一句，作为解释面板的上下文
+  function sentenceAround(title, idx) {
+    const t = textByTitle(title);
+    if (!t) return "";
+    const flat = sentenceTextOf(t).replace(/\n/g, "");
+    let a = idx, b = idx + 1;
+    while (a > 0 && !/[。！？；]/.test(flat[a - 1])) a--;
+    while (b < flat.length && !/[。！？；]/.test(flat[b])) b++;
+    if (b < flat.length && /[。！？；]/.test(flat[b])) b++;
+    return flat.slice(a, b);
+  }
+
+  // 把某个注音字包成 openExplain 需要的结构（与长按选区同一套）
+  function charExplainState(it, idx, ch) {
+    const title = it.dataset.ti || "";
+    const t = textByTitle(title);
+    return { text: ch || "", title, book: (t && t.book) || "", context: sentenceAround(title, idx), start: idx };
+  }
+
   function togglePinyin(c) {
     const it = c.closest(".titem");
     if (!it) return;
@@ -436,9 +455,11 @@
     let h = `<b>${esc(ch)}</b><span class="pybig">${esc(py)}</span>`;
     if (note) h += `<span class="pynote">${esc(note)}</span>`;
     if (alts.length) h += `<span class="pyalt">多音字，另读：${esc(alts.slice(0, 6).join("、"))}</span>`;
+    h += `<span class="pyhint">查解释 ›</span>`;
     const bar = ensurePyBar();
     bar.innerHTML = h;
     bar.hidden = false;
+    bar.onclick = () => openExplain(charExplainState(it, idx, ch));
   }
 
   // 点篇名展开原文；点汉字显示拼音；点「默写自测」跳转
@@ -455,6 +476,13 @@
         e.stopPropagation();
         const sel = window.getSelection && String(window.getSelection() || "").trim();
         if (sel) return; // 长按选词时不切换拼音
+        // 已经点开读音时，再点字上方那个拼音小框 = 查解释（小框浮在字的上沿之上）
+        const rect = pyc.getBoundingClientRect();
+        if (pyc.classList.contains("on") && e.clientY > 0 && e.clientY < rect.top + 1) {
+          const it = pyc.closest(".titem");
+          openExplain(charExplainState(it, +pyc.dataset.i, pyc.dataset.ch || pyc.textContent));
+          return;
+        }
         togglePinyin(pyc);
         return;
       }
@@ -684,7 +712,7 @@
     hideSelBar();
     const box = sheet.body.querySelector("#aiExplainBox");
     if (!cfg.key) {
-      box.innerHTML = `<div class="fb info">尚未配置 AI Key。在「设置 → AI 批改与字词解释」填写自己的 API Key 后，长按选词点「解释」就会结合上下文给出详解；结果缓存在本机，重复查询不再消耗额度。<div class="actions" style="margin-top:8px"><button type="button" class="btn small" data-nav="/settings">去设置</button></div></div>`;
+      box.innerHTML = `<div class="fb info">尚未配置 AI Key。在「设置 → AI 批改与字词解释」填写自己的 API Key 后，长按选词点「解释」，或点字后再点读音框，就会结合上下文给出详解；结果缓存在本机，重复查询不再消耗额度。<div class="actions" style="margin-top:8px"><button type="button" class="btn small" data-nav="/settings">去设置</button></div></div>`;
       return;
     }
     const cacheKey = hashStr([cfg.model || "", st.title, st.context, st.text].join("|"));
@@ -771,7 +799,7 @@
     root.innerHTML = `${topBar()}
       <div class="pagehead">
         <h2>背诵精简版</h2>
-        <p>${esc((window.SCOPE && window.SCOPE.label) || "期末背诵范围")}共 ${groups.length} 类、${total} 篇，全文版 ${(window.TEXTS || []).length} 篇里的 ${(window.TEXTS || []).length ? Math.round((total / (window.TEXTS || []).length) * 100) : 0}%。点篇名展开原文；点字显示拼音，长按选词或句子点「解释」。</p>
+        <p>${esc((window.SCOPE && window.SCOPE.label) || "期末背诵范围")}共 ${groups.length} 类、${total} 篇，全文版 ${(window.TEXTS || []).length} 篇里的 ${(window.TEXTS || []).length ? Math.round((total / (window.TEXTS || []).length) * 100) : 0}%。点篇名展开原文；点字显示拼音，再点读音框（或长按选词）查解释。</p>
       </div>
       <div class="actions">
         <button class="btn small primary" id="expandAll">展开全部</button>
@@ -800,7 +828,7 @@
     root.innerHTML = `${topBar()}
       <div class="pagehead">
         <h2>背诵篇目</h2>
-        <p>共 ${all.length} 篇，其中 ${scopeCount()} 篇在期末背诵范围内。点篇名展开原文，点字显示拼音，长按选词或句子可查解释；也可「默写自测」。</p>
+        <p>共 ${all.length} 篇，其中 ${scopeCount()} 篇在期末背诵范围内。点篇名展开原文，点字显示拼音，再点读音框（或长按选词）可查解释；也可「默写自测」。</p>
       </div>
       <div class="actions"><button class="btn small" data-nav="/lite">只看期末范围（${scopeCount()} 篇）</button></div>
       <div class="searchwrap">${icon("search")}<input class="search" id="tsearch" placeholder="搜索篇名、句子或书名" aria-label="搜索篇名、句子或书名"></div>
@@ -1051,7 +1079,7 @@
       </div>
       <div class="card">
         <h3>AI 批改与字词解释（可选）</h3>
-        <p class="muted" style="margin:0">主观题可以交给大模型按得分点打分；背诵页长按选词点「解释」时，也会先查本地字词库，再用这里的 API 结合语境详解。解释结果缓存在本机，同一处不会重复请求。Key 只保存在本机浏览器，不会传到仓库。</p>
+        <p class="muted" style="margin:0">主观题可以交给大模型按得分点打分；背诵页点读音框或长按选词查解释时，也会先查本地字词库，再用这里的 API 结合语境详解。解释结果缓存在本机，同一处不会重复请求。Key 只保存在本机浏览器，不会传到仓库。</p>
         <label class="field"><span>API 地址</span><input class="input" id="aiBase" value="${esc(s.ai.base)}"></label>
         <label class="field"><span>模型</span><input class="input" id="aiModel" value="${esc(s.ai.model)}"></label>
         <label class="field"><span>API Key</span><input class="input" id="aiKey" type="password" value="${esc(s.ai.key)}" placeholder="sk-..."></label>

@@ -295,12 +295,13 @@ table.bt td.n,table.bt th.n{text-align:right;font-family:var(--font-mono);white-
 .pyc:hover{background:var(--sunken)}
 .pyc.on{background:var(--sunken-hi)}
 .pyc::after{content:attr(data-py);display:none;position:absolute;left:50%;bottom:calc(100% - 1px);transform:translateX(-50%);padding:1px 5px;border-radius:4px;background:var(--surface-hi);color:var(--ink);font:600 11px/1.45 var(--font-sans);letter-spacing:0;white-space:nowrap;z-index:6;pointer-events:none;box-shadow:0 1px 5px rgba(36,31,26,.16)}
-.pyc.on::after{display:block}
-.pybar{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:65;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:4px 10px;max-width:calc(100% - 24px);padding:9px 14px;background:var(--surface-hi);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 20px rgba(36,31,26,.18);font-size:var(--fs-xs);line-height:1.7}
+.pyc.on::after{display:block;pointer-events:auto;cursor:pointer}
+.pybar{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:65;display:flex;flex-wrap:wrap;align-items:baseline;justify-content:center;gap:4px 10px;max-width:calc(100% - 24px);padding:9px 14px;background:var(--surface-hi);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 20px rgba(36,31,26,.18);font-size:var(--fs-xs);line-height:1.7;cursor:pointer}
 .pybar b{font-size:var(--fs-md);letter-spacing:.04em}
 .pybar .pybig{font-family:var(--font-sans);font-size:var(--fs-md);font-weight:600;color:var(--ink)}
 .pybar .pynote{color:var(--ink);background:var(--sunken);border-radius:4px;padding:1px 6px}
 .pybar .pyalt{color:var(--ink-3)}
+.pybar .pyhint{color:var(--red);font-size:var(--fs-xs);white-space:nowrap}
 
 /* ---------- 长按选词：解释条与底部解释面板 ---------- */
 .selbar{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:70;display:flex;align-items:center;gap:var(--sp-2);max-width:calc(100% - 24px);padding:6px 8px 6px 14px;background:var(--surface-hi);border:1px solid var(--line);border-radius:24px;box-shadow:0 6px 20px rgba(36,31,26,.18)}
