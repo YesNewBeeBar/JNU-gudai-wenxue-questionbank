@@ -48,6 +48,7 @@
     upload: '<path d="M12 15V4"/><path d="M7 8l5-5 5 5"/><path d="M5 20h14"/>',
     inbox: '<path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 3h4l1-3h5"/>',
     next: '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
+    pen: '<path d="M4 20h4L20 8l-4-4L4 16z"/><path d="M14 6l4 4"/>',
   };
   const icon = (name, cls) => `<svg class="ico${cls ? " " + cls : ""}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
@@ -290,6 +291,10 @@
       <div class="tile" data-nav="/lite">
         <div class="tilehead">${icon("book")}<b>背诵精简版</b></div>
         <span>${scopeN} 篇 / ${groups.length} 类，占全文 ${textsN ? Math.round((scopeN / textsN) * 100) : 0}%</span>
+      </div>
+      <div class="tile" data-nav="/dictation">
+        <div class="tilehead">${icon("pen")}<b>默写模拟</b></div>
+        <span>随机 3 题三选一，只考默写</span>
       </div>
       <div class="tile" data-nav="/practice">
         <div class="tilehead">${icon("layers")}<b>分章练习</b></div>
@@ -948,6 +953,7 @@
     { key: "exam", name: "模拟考" },
     { key: "practice", name: "分章练习" },
     { key: "recite", name: "默写自测" },
+    { key: "recitemock", name: "默写模拟" },
   ];
 
   // 旧记录没有 src 字段，按模拟考归档；新记录一开始就是空对象，不能再补 exam
@@ -1022,7 +1028,7 @@
                 items.length ? items.map((x) => cardOf(x, key)).join("") : `<div class="empty">${icon("inbox")}这一类还没有错题</div>`
               }`;
             }).join("")
-          : `<div class="empty">${icon("inbox")}模拟考、分章练习、默写自测里答错的题会自动收进来</div>`
+          : `<div class="empty">${icon("inbox")}模拟考、分章练习、默写自测、默写模拟里答错的题会自动收进来</div>`
       }</div>`;
 
     $("#mlist").addEventListener("click", (e) => {

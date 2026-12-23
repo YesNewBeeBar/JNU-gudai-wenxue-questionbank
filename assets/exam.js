@@ -1168,6 +1168,122 @@ ${answer}
     paint();
   }
 
+  /* ================= 默写模拟 ================= */
+  // 与考试默写题量相同：随机抽 3 题、三选一作答，只考默写
+  const MOCK_RECITE_N = 3;
+  let dictation = null;
+
+  function newDictation() {
+    dictation = { list: sample(window.RECITES || [], MOCK_RECITE_N), picked: "", text: "", result: null };
+  }
+
+  function viewDictation(root) {
+    if (!dictation) newDictation();
+    if (!dictation.list.length) {
+      root.innerHTML = `${A.topBar({ title: "默写模拟", sub: "只考默写", back: "/home" })}<div class="empty">题库暂无默写题</div>`;
+      return;
+    }
+    const head = A.topBar({ title: "默写模拟", sub: "只考默写 · 三选一", back: "/home" });
+
+    function paint() {
+      const st = dictation;
+      root.onclick = null;
+      root.oninput = null;
+      if (st.result) {
+        const it = st.list.find((x) => x.id === st.result.id) || st.list[0];
+        const g = st.result.grade;
+        const diff = g.ops.length
+          ? `<div class="diff">${g.ops
+              .map(([op, ch]) =>
+                op === "=" ? `<span class="ok">${esc(ch)}</span>` : op === "-" ? `<span class="wrong">${esc(ch)}</span>` : `<span class="miss">${esc(ch)}</span>`
+              )
+              .join("")}</div>`
+          : "";
+        root.innerHTML = `${head}
+          <div class="pagehead">
+            <h2>默写模拟</h2>
+            <p>随机抽 ${st.list.length} 题（与考试默写题量相同），三选一默写。</p>
+          </div>
+          <div class="card">
+            <div class="score"><b>${g.score}</b><span> / 10 · ${esc(it.title)}</span></div>
+            <p class="muted" style="text-align:center;margin:4px 0 0">错漏 ${g.errors} 字${g.capped ? "（已封顶扣 3 分）" : ""} · ${g.errors === 0 ? "全对，已从错题本移出" : "已记入错题本 · 默写模拟"}</p>
+            ${diff}
+            <details><summary>你写的全文</summary><div class="answer">${esc(st.text)}</div></details>
+            <details open><summary>原文</summary><div class="answer">${esc(it.text)}</div></details>
+          </div>
+          <div class="actions">
+            <button class="btn primary" id="mockAgain">再抽一组</button>
+            <button class="btn" data-nav="/mistakes">去错题本</button>
+            <button class="btn" data-nav="/home">回首页</button>
+          </div>`;
+        const again = $("#mockAgain");
+        if (again)
+          again.addEventListener("click", () => {
+            newDictation();
+            paint();
+          });
+        return;
+      }
+
+      const picked = st.list.find((x) => x.id === st.picked) || null;
+      root.innerHTML = `${head}
+        <div class="pagehead">
+          <h2>默写模拟</h2>
+          <p>随机抽 ${st.list.length} 题（与考试默写题量相同），选一题默写，满分 10 分。错、漏、多字每处扣 1 分，封顶扣 3 分。</p>
+        </div>
+        <div class="q">
+          <div class="chips" id="mockPick">
+            ${st.list.map((it, i) => `<span class="chip ${st.picked === it.id ? "on" : ""}" data-pick="${i}">第 ${i + 1} 题 · ${esc(it.title)}</span>`).join("")}
+          </div>
+          <div id="mockHint" class="tiny">先选一题，再默写。提示首句：<a href="#" id="mockHintToggle">显示</a></div>
+          <div id="mockStem" class="muted">${picked ? "请默写：" + esc(picked.title) : ""}</div>
+          <textarea class="ans" id="mockInput" placeholder="在此默写所选篇目" style="min-height:160px">${esc(st.text)}</textarea>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="mockSubmit">提交批改</button>
+          <button class="btn" id="mockNew">换一组</button>
+          <button class="btn" data-nav="/home">回首页</button>
+        </div>`;
+
+      root.onclick = (e) => {
+        const chip = e.target.closest("[data-pick]");
+        if (chip) {
+          const it = st.list[+chip.dataset.pick];
+          if (!it) return;
+          st.picked = it.id;
+          $$("#mockPick .chip").forEach((c) => c.classList.remove("on"));
+          chip.classList.add("on");
+          $("#mockStem").textContent = "请默写：" + it.title;
+          return;
+        }
+        if (e.target.id === "mockHintToggle") {
+          e.preventDefault();
+          if (!st.picked) return toast("先选一题");
+          const it = st.list.find((x) => x.id === st.picked);
+          $("#mockStem").textContent = "请默写：" + it.title + "（首句：" + it.text.slice(0, 8) + "……）";
+        }
+      };
+      root.oninput = (e) => {
+        if (e.target.id === "mockInput") st.text = e.target.value;
+      };
+      $("#mockSubmit").addEventListener("click", () => {
+        if (!st.picked) return toast("先选一题");
+        if (!st.text.trim()) return toast("还没默写");
+        const it = st.list.find((x) => x.id === st.picked);
+        const g = gradeRecite(st.text, it.text);
+        st.result = { id: it.id, grade: g };
+        markMistake("recite", it.id, g.errors === 0, "recitemock");
+        paint();
+      });
+      $("#mockNew").addEventListener("click", () => {
+        newDictation();
+        paint();
+      });
+    }
+
+    paint();
+  }
+
   /* 暴露 */
   A.stopTimer = stopTimer;
   A.startExam = startExam;
@@ -1180,4 +1296,5 @@ ${answer}
   VIEWS.result = viewResult;
   VIEWS.practice = viewPractice;
   VIEWS.recite = viewRecite;
+  VIEWS.dictation = viewDictation;
 })();
