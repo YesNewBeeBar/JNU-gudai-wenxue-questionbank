@@ -294,7 +294,7 @@
       </div>
       <div class="tile" data-nav="/dictation">
         <div class="tilehead">${icon("pen")}<b>默写模拟</b></div>
-        <span>随机 3 题三选一，只考默写</span>
+        <span>填空 30 空 + 默写 3 选 1，只考背诵题</span>
       </div>
       <div class="tile" data-nav="/practice">
         <div class="tilehead">${icon("layers")}<b>分章练习</b></div>
